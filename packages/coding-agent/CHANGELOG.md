@@ -7,6 +7,10 @@
 - RPC clients can enter native plan mode, reopen pending reviews, and approve, refine, or save plans with model-tier selection.
 - RPC clients can list and edit the `/settings` panel through `get_settings`, `set_setting`, and `unset_setting`, and read and assign model roles per settings layer through `get_model_roles` and `set_model_role`.
 
+### Fixed
+
+- Plans approved over RPC remain available after resuming the session ([#18610](https://github.com/can1357/oh-my-pi/issues/18610)).
+
 ## [18.22.0] - 2026-11-16
 
 ### Breaking Changes
