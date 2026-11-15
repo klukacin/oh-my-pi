@@ -1536,7 +1536,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		try {
 			return await planController!.withSessionChange(async () => {
 				const previous = [
-					session.sessionId,
+					session.sessionManager.getSessionId(),
 					session.sessionManager.getSessionFile(),
 					session.sessionManager.getLeafId(),
 				];
@@ -1546,7 +1546,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					return result;
 				} finally {
 					const current = [
-						session.sessionId,
+						session.sessionManager.getSessionId(),
 						session.sessionManager.getSessionFile(),
 						session.sessionManager.getLeafId(),
 					];
@@ -1807,7 +1807,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			return;
 		}
 		session.subagentUIBridge = new SubagentUIBridge((subagent, signal) => {
-			const rootSessionId = session.sessionId;
+			const rootSessionId = session.sessionManager.getSessionId();
 			const ui = new RpcExtensionUIContext(
 				pendingExtensionRequests,
 				frame => output({ ...frame, subagent, rootSessionId }),
@@ -2385,7 +2385,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				}
 				return success(id, command.type, {
 					accepted:
-						command.sessionId === session.sessionId &&
+						command.sessionId === session.sessionManager.getSessionId() &&
 						planController!.resolve(command.reviewId, command.choice, {
 							feedback: command.feedback,
 							role: command.role,

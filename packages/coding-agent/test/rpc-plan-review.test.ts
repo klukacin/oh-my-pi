@@ -16,9 +16,11 @@ it("keeps native reviews session-owned, recoverable from snapshots and cancelled
 	await using temp = await TempDir.create("@rpc-plan-review-");
 	const sourceDir = path.resolve(import.meta.dir, "../src");
 	const fixture = temp.join("runtime.ts");
+	const childFrames = temp.join("child-frames.jsonl");
 	await Bun.write(
 		fixture,
 		`
+import { appendFileSync } from "node:fs";
 import { createAgentSession, Settings } from ${JSON.stringify(path.join(sourceDir, "sdk.ts"))};
 import { runRpcMode } from ${JSON.stringify(path.join(sourceDir, "modes/rpc/rpc-mode.ts"))};
 import { resolveLocalRoot } from ${JSON.stringify(path.join(sourceDir, "internal-urls/index.ts"))};
@@ -27,6 +29,19 @@ const { session } = await createAgentSession({ cwd:process.cwd(), toolNames:[], 
 session.sessionManager.appendMessage({ role:"user", content:"Before plan", timestamp:0 });
 const local = resolveLocalRoot({getArtifactsDir:()=>session.sessionManager.getArtifactsDir(),getSessionId:()=>session.sessionId});
 await Bun.write(local+"/fixture-plan.md", "# Fixture plan\\n\\nNo model call is permitted.\\n");
+// Record child dialog frames, and open one from a child started right after /fresh.
+const write = process.stdout.write.bind(process.stdout);
+process.stdout.write = (chunk, ...rest) => {
+	const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString();
+	if (text.includes('"subagent"')) appendFileSync(${JSON.stringify(childFrames)}, text);
+	return write(chunk, ...rest);
+};
+const fresh = session.freshSession.bind(session);
+session.freshSession = () => {
+	const result = fresh();
+	session.subagentUIBridge?.createScope({ agentId:"Child", sessionId:"child-session" }).ui.select("Child dialog", ["ok"]).catch(() => {});
+	return result;
+};
 await runRpcMode(session);
 `,
 	);
@@ -86,9 +101,15 @@ await runRpcMode(session);
 		expect(await client.openPlanReview()).toBe(true);
 		const finalReview = await client.getPendingPlanReview();
 		if (!finalReview) throw new Error("Expected final review");
+		// /fresh rotates the provider session ID but not the session the review belongs to.
+		await client.promptAndWait("/fresh");
+		expect((await client.getState()).sessionId).not.toBe(initial.sessionId);
+		expect(await client.getPendingPlanReview()).toEqual(finalReview);
+		const childFrame = JSON.parse((await Bun.file(childFrames).text()).trim().split("\n").at(-1)!);
+		expect(childFrame).toMatchObject({ method: "select", rootSessionId: finalReview.sessionId });
 		const identityChanged = Promise.withResolvers<{ sessionId: string; sessionFile: string }>();
 		const unlistenIdentity = client.onSessionIdentityChanged(identity => identityChanged.resolve(identity));
-		expect(await client.resolvePlanReview(initial.sessionId, finalReview.reviewId, "save")).toBe(true);
+		expect(await client.resolvePlanReview(finalReview.sessionId, finalReview.reviewId, "save")).toBe(true);
 		const identity = await identityChanged.promise;
 		unlistenIdentity();
 		expect(identity.sessionId).not.toBe(initial.sessionId);
