@@ -13,7 +13,7 @@ import {
 	TRUNCATE_LENGTHS,
 	truncateToWidth,
 } from "@oh-my-pi/pi-tui/render/render-utils";
-import { logger, prompt } from "@oh-my-pi/pi-utils";
+import { $env, logger, prompt } from "@oh-my-pi/pi-utils";
 import type { CompactOptions } from "../extensibility/extensions/types";
 import { copyLocalArtifacts } from "../internal-urls";
 import type { AgentSession, ResolvedRoleModel } from "../session/agent-session";
@@ -417,10 +417,11 @@ export async function approveNativePlan(
 	// Approved plans land in a fresh (or compacted) session whose first user-visible
 	// turn is the synthetic plan-approved prompt — that path bypasses the
 	// input-controller's title generation. Seed an auto-name from the plan title
-	// so the session is not left unnamed. `setSessionName("auto")` is a no-op
-	// when the user has already chosen a name (preserveContext paths).
+	// so the session is not left unnamed, unless automatic titling is disabled
+	// (`--no-title` / PI_NO_TITLE). `setSessionName("auto")` is a no-op when the
+	// user has already chosen a name (preserveContext paths).
 	const seededName = humanizePlanTitle(options.title);
-	if (seededName && !host.sessionManager.getSessionName()) {
+	if (!$env.PI_NO_TITLE && seededName && !host.sessionManager.getSessionName()) {
 		await host.sessionManager.setSessionName(seededName, "auto");
 	}
 
