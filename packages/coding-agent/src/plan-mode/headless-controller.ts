@@ -81,7 +81,8 @@ export class HeadlessPlanController implements NativePlanHost {
 		ownedSessions.add(session);
 		this.#sessionId = session.sessionManager.getSessionId();
 		this.#unsubscribe = session.subscribe(event => {
-			if (event.type === "agent_end") this.#background(this.#flushModel());
+			// A loop stop inside a run is `agent_pause`; the continuation must not run on the old model.
+			if (event.type === "agent_end" || event.type === "agent_pause") this.#background(this.#flushModel());
 			if (event.type !== "tool_execution_end" || event.isError || !this.planModeEnabled) return;
 			const details = planApprovalDispatchDetails(event.toolName, event.result);
 			if (details) this.#background(this.handleApproval(details));

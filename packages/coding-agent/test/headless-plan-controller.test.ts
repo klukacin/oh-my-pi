@@ -11,6 +11,7 @@ import { resetSettingsForTest, Settings } from "../src/config/settings";
 import type { PlanReviewRequestedEvent, PlanReviewResolvedEvent } from "../src/extensibility/extensions/types";
 import { HeadlessPlanController } from "../src/plan-mode/headless-controller";
 import { AgentSession } from "../src/session/agent-session";
+import type { AgentSessionEvent } from "../src/session/agent-session-events";
 import { SessionManager } from "../src/session/session-manager";
 import type { AuthStorage } from "../src/session/auth-storage";
 import { TempDir } from "@oh-my-pi/pi-utils";
@@ -130,6 +131,12 @@ it("save writes the latest plan to the native suggested filename and clears the 
 	expect(await Bun.file(path.join(temp.path(), "FEATURE_PLAN.md")).text()).toContain("Initial draft");
 	expect(session.sessionManager.getSessionId()).not.toBe(id);
 	expect(prompts).toEqual([]);
+	// RPC save is save-and-quit, unlike the TUI overlay's Save that keeps the review open.
+	expect(controller.getState().enabled).toBe(false);
+	expect(controller.getPending()).toBeUndefined();
+	expect(events).toContainEqual(
+		expect.objectContaining({ type: "plan_review_resolved", reviewId: request.reviewId, choice: "save" }),
+	);
 });
 it("cancel and session replacement invalidate request identities without losing a reopenable draft", async () => {
 	const request = await review();
@@ -277,6 +284,30 @@ it.each(["ok", "failed"] as const)(
 		expect(session.model?.id).toBe(outcome === "ok" ? initial?.id : planModel?.id);
 	},
 );
+
+it.each<AgentSessionEvent>([
+	{ type: "agent_end", messages: [] },
+	{ type: "agent_pause", messages: [], yielded: true, awaiting: true },
+])("applies a plan model deferred while streaming once a loop stops ($type)", async stop => {
+	controller.dispose();
+	const listeners: Parameters<AgentSession["subscribe"]>[0][] = [];
+	const subscribe = session.subscribe.bind(session);
+	vi.spyOn(session, "subscribe").mockImplementation(listener => {
+		listeners.push(listener);
+		return subscribe(listener);
+	});
+	controller = new HeadlessPlanController(session, { onError: error => errors.push(error) });
+	cfgModelRoles.set(session.settings, { plan: "anthropic/claude-haiku-4-5" });
+	let streaming = true;
+	Object.defineProperty(session, "isStreaming", { configurable: true, get: () => streaming });
+	await controller.enter();
+	expect(session.model?.id).toBe("claude-sonnet-4-5");
+	streaming = false;
+	for (const listener of listeners) listener(stop);
+	await controller.waitForIdle();
+	expect(errors).toEqual([]);
+	expect(session.model?.id).toBe("claude-haiku-4-5");
+});
 
 it("applies an explicit execution role after leaving the plan model", async () => {
 	cfgModelRoles.set(session.settings, {
